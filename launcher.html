@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Launcher</title>
+<style>
+:root{--bg:#e6ebe4;--panel:#f6f8f4;--ink:#18282d;--mute:#5b6b6f;--line:#c9d2c8;--accent:#1f6f8b;--tile:104px}
+:root[data-theme="dark"]{--bg:#16232a;--panel:#1f3039;--ink:#e8f0ee;--mute:#9bb0b3;--line:#33484f}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 "Trebuchet MS","Segoe UI",system-ui,sans-serif;padding:20px}
+.wrap{max-width:1000px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:28px}
+h1{font:700 clamp(26px,5vw,40px)/1.1 Georgia,"Times New Roman",serif;margin:0;flex:1 1 220px;outline:none;border-radius:6px}
+h1[contenteditable="true"]{box-shadow:0 0 0 2px var(--accent);padding:0 6px}
+input,select,button,textarea{font:inherit;color:inherit}
+input[type=search],input[type=text],input[type=url]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+input:focus-visible,button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#q{width:220px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:9px 14px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.danger{color:#b3261e}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--tile) + 24px),1fr));gap:18px 12px}
+.app{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;color:var(--ink);padding:8px;border-radius:14px;text-align:center}
+.app:hover{background:var(--panel)}
+.icon{width:var(--tile);height:var(--tile);border-radius:24%;display:grid;place-items:center;font-size:calc(var(--tile) * .45);font-weight:700;color:#fff;overflow:hidden;box-shadow:0 2px 0 rgba(0,0,0,.18)}
+.icon img{width:55%;height:55%;object-fit:contain}
+.label{font-size:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{position:absolute;top:2px;right:2px;display:none;gap:4px}
+.editing .tools{display:flex}
+.tools button{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--panel);cursor:pointer;line-height:1}
+.editing .app{cursor:grab;outline:2px dashed var(--line);outline-offset:-2px}
+.app.over{outline-color:var(--accent)}
+.empty{grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--mute)}
+.empty b{display:block;font-size:20px;color:var(--ink);margin-bottom:6px}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);padding:22px;width:min(440px,92vw)}
+dialog::backdrop{background:rgba(10,20,25,.55)}
+dialog h2{margin:0 0 14px;font:700 22px Georgia,serif}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+.row{display:flex;gap:10px;align-items:center}
+.row>*{flex:1}
+.actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+input[type=color]{width:100%;height:40px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+input[type=range]{width:100%}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.swatch{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.swatch button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.swatch button.sel{border-color:var(--ink)}
+@media (prefers-reduced-motion:no-preference){.app,.btn{transition:background .15s,border-color .15s}}
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <header>
+    <h1 id="title" spellcheck="false">My Launcher</h1>
+    <input type="search" id="q" placeholder="Search apps" aria-label="Search apps">
+    <button class="btn primary" id="addBtn">Add app</button>
+    <button class="btn" id="editBtn" aria-pressed="false">Edit layout</button>
+    <button class="btn" id="setBtn">Customize</button>
+  </header>
+  <main id="grid"></main>
+</div>
+
+<dialog id="appDlg">
+  <form method="dialog" id="appForm">
+    <h2 id="appDlgTitle">Add app</h2>
+    <label for="fType">What kind of app?</label>
+    <select id="fType" class="btn" style="width:100%"><option value="web">Website or link</option><option value="java">Java app (.jar)</option><option value="cmd">Terminal command</option></select>
+    <label for="fName">Name</label>
+    <input type="text" id="fName" required maxlength="40" placeholder="Gmail">
+    <label for="fUrl" id="fUrlLbl">Web address or link</label>
+    <input type="text" id="fUrl" required placeholder="mail.google.com">
+    <p class="hint" id="fUrlHint"></p>
+    <div id="extra" hidden>
+      <div id="jvmWrap"><label for="fJvm">Java options (optional)</label><input type="text" id="fJvm" placeholder="-Xmx512m"></div>
+      <div id="argsWrap"><label for="fArgs">Arguments for the app (optional)</label><input type="text" id="fArgs"></div>
+      <label for="fCwd">Start in folder (optional)</label><input type="text" id="fCwd" placeholder="/home/me/apps">
+    </div>
+    <div class="row">
+      <div><label for="fEmoji">Icon (optional emoji)</label><input type="text" id="fEmoji" maxlength="4" placeholder="📧"></div>
+      <div><label for="fColor">Tile color</label><input type="color" id="fColor" value="#1f6f8b"></div>
+    </div>
+    <p class="hint">Leave the emoji empty to use the site's own icon, or the first letter if none loads.</p>
+    <div class="actions">
+      <button type="button" class="btn" id="appCancel">Cancel</button>
+      <button type="submit" class="btn primary" id="appSave">Save app</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="runDlg">
+  <h2 id="runTitle"></h2>
+  <p class="hint">A web page cannot start programs. Run this command in your Linux terminal, or load your apps into the terminal launcher (Customize → Download for Linux terminal).</p>
+  <textarea id="runCmd" readonly rows="3" style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-family:monospace"></textarea>
+  <div class="actions"><button class="btn" id="runCopy">Copy command</button><button class="btn primary" id="runClose">Close</button></div>
+</dialog>
+
+<dialog id="setDlg">
+  <h2>Customize</h2>
+  <label for="sTheme">Mode</label>
+  <select id="sTheme" class="btn" style="width:100%"><option value="light">Light</option><option value="dark">Dark</option></select>
+  <label>Accent color</label>
+  <div class="swatch" id="swatches"></div>
+  <label for="sBg">Background color (leave default to follow mode)</label>
+  <div class="row"><input type="color" id="sBg" value="#e6ebe4"><button class="btn" id="bgReset">Reset background</button></div>
+  <label for="sSize">Icon size</label>
+  <input type="range" id="sSize" min="64" max="150" step="2">
+  <label for="sTarget">Open apps in</label>
+  <select id="sTarget" class="btn" style="width:100%"><option value="_blank">A new tab</option><option value="_self">This tab</option></select>
+  <label>Backup</label>
+  <div class="row"><button class="btn" id="exp">Download backup</button><button class="btn" id="imp">Restore backup</button></div>
+  <input type="file" id="impFile" accept="application/json" hidden>
+  <div class="row" style="margin-top:10px"><button class="btn" id="expLinux">Download for Linux terminal</button></div>
+  <p class="hint">Saves apps.json for the terminal launcher (launcher.py), including your Java apps.</p>
+  <div class="actions">
+    <button class="btn danger" id="reset">Clear everything</button>
+    <button class="btn primary" id="setClose">Done</button>
+  </div>
+</dialog>
+
+<script>
+const KEY = 'my-launcher-v1';
+const ACCENTS = ['#1f6f8b','#b4532a','#6b4fa0','#2e7d4f','#c2185b','#a07a00','#3a4ea8','#4a5560'];
+const TILE_COLORS = ACCENTS;
+const defaults = () => ({
+  title: 'My Launcher', theme: 'light', accent: '#1f6f8b', bg: '', size: 104, target: '_blank',
+  apps: [
+    {id: uid(), name: 'Wikipedia', url: 'https://wikipedia.org', emoji: '', color: '#4a5560'},
+    {id: uid(), name: 'Maps', url: 'https://maps.google.com', emoji: '🗺️', color: '#2e7d4f'}
+  ]
+});
+function uid(){ return Math.random().toString(36).slice(2, 10); }
+
+let state;
+try { state = JSON.parse(localStorage.getItem(KEY)) || defaults(); } catch(e){ state = defaults(); }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){} }
+
+const $ = id => document.getElementById(id);
+const grid = $('grid');
+let editing = false, editId = null, dragId = null;
+
+function normUrl(u){
+  u = u.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return u;
+  return 'https://' + u;
+}
+function host(u){ try { return new URL(u).hostname; } catch(e){ return ''; } }
+
+function applyStyle(){
+  const r = document.documentElement;
+  r.dataset.theme = state.theme;
+  r.style.setProperty('--accent', state.accent);
+  r.style.setProperty('--tile', state.size + 'px');
+  if (state.bg) r.style.setProperty('--bg', state.bg); else r.style.removeProperty('--bg');
+  $('title').textContent = state.title;
+  document.title = state.title;
+}
+
+function render(){
+  const q = $('q').value.trim().toLowerCase();
+  grid.className = editing ? 'editing' : '';
+  grid.innerHTML = '';
+  const list = state.apps.filter(a => !q || a.name.toLowerCase().includes(q));
+  if (!list.length){
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.innerHTML = state.apps.length
+      ? '<b>No match</b>Try a different search.'
+      : '<b>Nothing here yet</b>Press “Add app” to put your first app on the launcher.';
+    grid.appendChild(d);
+    return;
+  }
+  list.forEach(a => {
+    const el = document.createElement('a');
+    el.className = 'app';
+    const web = (a.type || 'web') === 'web';
+    el.href = web ? normUrl(a.url) : '#';
+    if (web){ el.target = state.target; if (state.target === '_blank') el.rel = 'noopener'; }
+    el.dataset.id = a.id;
+    const ic = document.createElement('div');
+    ic.className = 'icon';
+    ic.style.background = a.color;
+    const letter = (a.name[0] || '?').toUpperCase();
+    if (a.emoji || !web){ ic.textContent = a.emoji || (a.type === 'java' ? '☕' : '⌨️'); }
+    else {
+      const h = host(normUrl(a.url));
+      if (h){
+        const img = new Image();
+        img.alt = '';
+        img.src = 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(h) + '&sz=128';
+        img.onerror = () => { img.remove(); ic.textContent = letter; };
+        ic.appendChild(img);
+      } else ic.textContent = letter;
+    }
+    const lb = document.createElement('span');
+    lb.className = 'label'; lb.textContent = a.name;
+    const t = document.createElement('div');
+    t.className = 'tools';
+    t.innerHTML = '<button type="button" data-act="edit" aria-label="Edit ' + esc(a.name) + '">✎</button><button type="button" data-act="del" aria-label="Remove ' + esc(a.name) + '">✕</button>';
+    el.append(ic, lb, t);
+    el.draggable = editing;
+    grid.appendChild(el);
+  });
+}
+function esc(s){ return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+grid.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act]');
+  const tile = e.target.closest('.app');
+  if (!tile) return;
+  if (editing && !btn){ e.preventDefault(); return; }
+  if (!btn){
+    const a = state.apps.find(x => x.id === tile.dataset.id);
+    if (a && (a.type || 'web') !== 'web'){ e.preventDefault(); showCmd(a); }
+    return;
+  }
+  e.preventDefault();
+  const id = tile.dataset.id;
+  if (btn.dataset.act === 'del'){
+    const a = state.apps.find(x => x.id === id);
+    if (confirmDel(a)){ state.apps = state.apps.filter(x => x.id !== id); save(); render(); }
+  } else openApp(id);
+});
+function confirmDel(a){
+  // Inline two-step confirm so it also works where browser dialogs are blocked
+  const dlg = $('setDlg');
+  const key = 'del:' + a.id;
+  if (confirmDel.pending === key){ confirmDel.pending = null; return true; }
+  confirmDel.pending = key;
+  const lbl = grid.querySelector('[data-id="' + a.id + '"] .label');
+  if (lbl){ lbl.textContent = 'Press ✕ again to remove'; }
+  setTimeout(() => { if (confirmDel.pending === key){ confirmDel.pending = null; render(); } }, 2500);
+  return false;
+}
+
+// drag to reorder
+grid.addEventListener('dragstart', e => { const t = e.target.closest('.app'); if (t){ dragId = t.dataset.id; e.dataTransfer.effectAllowed = 'move'; try{e.dataTransfer.setData('text/plain', dragId);}catch(_){} } });
+grid.addEventListener('dragover', e => { if (!editing) return; e.preventDefault(); const t = e.target.closest('.app'); grid.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if (t) t.classList.add('over'); });
+grid.addEventListener('drop', e => {
+  e.preventDefault();
+  const t = e.target.closest('.app');
+  if (!t || !dragId || t.dataset.id === dragId) { render(); return; }
+  const from = state.apps.findIndex(a => a.id === dragId);
+  const [m] = state.apps.splice(from, 1);
+  const to = state.apps.findIndex(a => a.id === t.dataset.id);
+  state.apps.splice(to, 0, m);
+  dragId = null; save(); render();
+});
+grid.addEventListener('dragend', () => { dragId = null; render(); });
+
+// add / edit app dialog
+function openApp(id){
+  editId = id || null;
+  const a = id ? state.apps.find(x => x.id === id) : null;
+  $('appDlgTitle').textContent = a ? 'Edit app' : 'Add app';
+  $('fName').value = a ? a.name : '';
+  $('fUrl').value = a ? a.url : '';
+  $('fEmoji').value = a ? a.emoji : '';
+  $('fColor').value = a ? a.color : TILE_COLORS[state.apps.length % TILE_COLORS.length];
+  $('fType').value = a ? (a.type || 'web') : 'web';
+  $('fJvm').value = a ? (a.jvm || '') : '';
+  $('fArgs').value = a ? (a.args || '') : '';
+  $('fCwd').value = a ? (a.cwd || '') : '';
+  syncType();
+  $('appDlg').showModal();
+  $('fName').focus();
+}
+$('addBtn').onclick = () => openApp();
+$('appCancel').onclick = () => $('appDlg').close();
+$('appForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const rec = { type: $('fType').value, name: $('fName').value.trim(), url: $('fUrl').value.trim(), emoji: $('fEmoji').value.trim(), color: $('fColor').value,
+    jvm: $('fJvm').value.trim(), args: $('fArgs').value.trim(), cwd: $('fCwd').value.trim() };
+  if (rec.type !== 'java') rec.jvm = '';
+  if (rec.type === 'cmd') rec.args = '';
+  if (rec.type === 'web') rec.cwd = '';
+  if (!rec.name || !rec.url) return;
+  if (editId){ Object.assign(state.apps.find(x => x.id === editId), rec); }
+  else state.apps.push({ id: uid(), ...rec });
+  save(); render(); $('appDlg').close();
+});
+
+function syncType(){
+  const t = $('fType').value;
+  $('fUrlLbl').textContent = t === 'web' ? 'Web address or link' : t === 'java' ? 'Path to the .jar file' : 'Command';
+  $('fUrl').placeholder = t === 'web' ? 'mail.google.com' : t === 'java' ? '/home/me/apps/tool.jar' : 'htop';
+  $('fUrlHint').textContent = t === 'web' ? 'Works with websites and links such as mailto:.' : 'Starts from the Linux terminal launcher. In the browser you get the command to copy.';
+  $('extra').hidden = t === 'web';
+  $('jvmWrap').hidden = t !== 'java';
+  $('argsWrap').hidden = t !== 'java';
+}
+$('fType').onchange = syncType;
+const shq = v => "'" + String(v).replace(/'/g, "'\\''") + "'";
+function cmdFor(a){
+  let c = a.type === 'java'
+    ? ['java', a.jvm, /\.jar$/i.test(a.url) ? '-jar ' + shq(a.url) : a.url, a.args].filter(Boolean).join(' ')
+    : a.url;
+  return a.cwd ? 'cd ' + shq(a.cwd) + ' && ' + c : c;
+}
+function showCmd(a){
+  $('runTitle').textContent = a.name;
+  $('runCmd').value = cmdFor(a);
+  $('runDlg').showModal();
+}
+$('runClose').onclick = () => $('runDlg').close();
+$('runCopy').onclick = () => {
+  const ta = $('runCmd');
+  ta.select();
+  try { navigator.clipboard.writeText(ta.value); } catch(e){ try { document.execCommand('copy'); } catch(_){} }
+  $('runCopy').textContent = 'Copied';
+  setTimeout(() => $('runCopy').textContent = 'Copy command', 1500);
+};
+$('expLinux').onclick = () => {
+  const apps = state.apps.map(a => { const t = a.type || 'web'; return { name: a.name, type: t, target: t === 'web' ? normUrl(a.url) : a.url, jvm: a.jvm || '', args: a.args || '', cwd: a.cwd || '' }; });
+  const l = document.createElement('a');
+  l.href = URL.createObjectURL(new Blob([JSON.stringify({ java: '', apps }, null, 2)], { type: 'application/json' }));
+  l.download = 'apps.json'; l.click();
+};
+
+// toolbar
+$('editBtn').onclick = () => {
+  editing = !editing;
+  $('editBtn').classList.toggle('on', editing);
+  $('editBtn').setAttribute('aria-pressed', editing);
+  $('editBtn').textContent = editing ? 'Finish editing' : 'Edit layout';
+  $('title').contentEditable = editing;
+  render();
+};
+$('title').addEventListener('input', () => { state.title = $('title').textContent.trim() || 'My Launcher'; document.title = state.title; save(); });
+$('title').addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+$('q').addEventListener('input', render);
+$('q').addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ const first = grid.querySelector('.app'); if (first && !editing) first.click(); }
+});
+
+// customize dialog
+function buildSwatches(){
+  const s = $('swatches'); s.innerHTML = '';
+  ACCENTS.forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Accent ' + c);
+    if (c === state.accent) b.classList.add('sel');
+    b.onclick = () => { state.accent = c; save(); applyStyle(); buildSwatches(); };
+    s.appendChild(b);
+  });
+}
+$('setBtn').onclick = () => {
+  $('sTheme').value = state.theme; $('sSize').value = state.size; $('sTarget').value = state.target;
+  $('sBg').value = state.bg || (state.theme === 'dark' ? '#16232a' : '#e6ebe4');
+  buildSwatches(); $('setDlg').showModal();
+};
+$('setClose').onclick = () => $('setDlg').close();
+$('sTheme').onchange = e => { state.theme = e.target.value; state.bg = ''; save(); applyStyle(); };
+$('sBg').oninput = e => { state.bg = e.target.value; save(); applyStyle(); };
+$('bgReset').onclick = () => { state.bg = ''; save(); applyStyle(); };
+$('sSize').oninput = e => { state.size = +e.target.value; save(); applyStyle(); };
+$('sTarget').onchange = e => { state.target = e.target.value; save(); render(); };
+$('exp').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}));
+  a.download = 'launcher-backup.json'; a.click();
+};
+$('imp').onclick = () => $('impFile').click();
+$('impFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    const d = JSON.parse(t);
+    if (!Array.isArray(d.apps)) throw 0;
+    state = Object.assign(defaults(), d); save(); applyStyle(); render(); $('setDlg').close();
+  }).catch(() => { $('imp').textContent = 'That file is not a launcher backup'; });
+};
+let resetArmed = false;
+$('reset').onclick = () => {
+  if (!resetArmed){ resetArmed = true; $('reset').textContent = 'Press again to confirm'; setTimeout(() => { resetArmed = false; $('reset').textContent = 'Clear everything'; }, 3000); return; }
+  state = defaults(); state.apps = []; save(); applyStyle(); render(); $('setDlg').close();
+  resetArmed = false; $('reset').textContent = 'Clear everything';
+};
+
+applyStyle(); render();
+</script>
+</body>
+</html>

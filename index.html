@@ -8,6 +8,7 @@
 :root{--bg:#e6ebe4;--panel:#f6f8f4;--ink:#18282d;--mute:#5b6b6f;--line:#c9d2c8;--accent:#1f6f8b;--tile:104px}
 :root[data-theme="dark"]{--bg:#16232a;--panel:#1f3039;--ink:#e8f0ee;--mute:#9bb0b3;--line:#33484f}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;min-height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.4 "Trebuchet MS","Segoe UI",system-ui,sans-serif;padding:20px}
 .wrap{max-width:1000px;margin:0 auto}
@@ -67,11 +68,18 @@ input[type=range]{width:100%}
 <dialog id="appDlg">
   <form method="dialog" id="appForm">
     <h2 id="appDlgTitle">Add app</h2>
+    <label for="fType">What kind of app?</label>
+    <select id="fType" class="btn" style="width:100%"><option value="web">Website or link</option><option value="java">Java app (.jar)</option><option value="cmd">Terminal command</option></select>
     <label for="fName">Name</label>
     <input type="text" id="fName" required maxlength="40" placeholder="Gmail">
-    <label for="fUrl">Web address or link</label>
+    <label for="fUrl" id="fUrlLbl">Web address or link</label>
     <input type="text" id="fUrl" required placeholder="mail.google.com">
-    <p class="hint">Works with websites, web apps and links such as mailto: or file paths.</p>
+    <p class="hint" id="fUrlHint"></p>
+    <div id="extra" hidden>
+      <div id="jvmWrap"><label for="fJvm">Java options (optional)</label><input type="text" id="fJvm" placeholder="-Xmx512m"></div>
+      <div id="argsWrap"><label for="fArgs">Arguments for the app (optional)</label><input type="text" id="fArgs"></div>
+      <label for="fCwd">Start in folder (optional)</label><input type="text" id="fCwd" placeholder="/home/me/apps">
+    </div>
     <div class="row">
       <div><label for="fEmoji">Icon (optional emoji)</label><input type="text" id="fEmoji" maxlength="4" placeholder="📧"></div>
       <div><label for="fColor">Tile color</label><input type="color" id="fColor" value="#1f6f8b"></div>
@@ -82,6 +90,13 @@ input[type=range]{width:100%}
       <button type="submit" class="btn primary" id="appSave">Save app</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="runDlg">
+  <h2 id="runTitle"></h2>
+  <p class="hint">A web page cannot start programs. Run this command in your Linux terminal, or load your apps into the terminal launcher (Customize → Download for Linux terminal).</p>
+  <textarea id="runCmd" readonly rows="3" style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-family:monospace"></textarea>
+  <div class="actions"><button class="btn" id="runCopy">Copy command</button><button class="btn primary" id="runClose">Close</button></div>
 </dialog>
 
 <dialog id="setDlg">
@@ -99,6 +114,8 @@ input[type=range]{width:100%}
   <label>Backup</label>
   <div class="row"><button class="btn" id="exp">Download backup</button><button class="btn" id="imp">Restore backup</button></div>
   <input type="file" id="impFile" accept="application/json" hidden>
+  <div class="row" style="margin-top:10px"><button class="btn" id="expLinux">Download for Linux terminal</button></div>
+  <p class="hint">Saves apps.json for the terminal launcher (launcher.py), including your Java apps.</p>
   <div class="actions">
     <button class="btn danger" id="reset">Clear everything</button>
     <button class="btn primary" id="setClose">Done</button>
@@ -160,15 +177,15 @@ function render(){
   list.forEach(a => {
     const el = document.createElement('a');
     el.className = 'app';
-    el.href = normUrl(a.url);
-    el.target = state.target;
-    if (state.target === '_blank') el.rel = 'noopener';
+    const web = (a.type || 'web') === 'web';
+    el.href = web ? normUrl(a.url) : '#';
+    if (web){ el.target = state.target; if (state.target === '_blank') el.rel = 'noopener'; }
     el.dataset.id = a.id;
     const ic = document.createElement('div');
     ic.className = 'icon';
     ic.style.background = a.color;
     const letter = (a.name[0] || '?').toUpperCase();
-    if (a.emoji){ ic.textContent = a.emoji; }
+    if (a.emoji || !web){ ic.textContent = a.emoji || (a.type === 'java' ? '☕' : '⌨️'); }
     else {
       const h = host(normUrl(a.url));
       if (h){
@@ -196,7 +213,11 @@ grid.addEventListener('click', e => {
   const tile = e.target.closest('.app');
   if (!tile) return;
   if (editing && !btn){ e.preventDefault(); return; }
-  if (!btn) return;
+  if (!btn){
+    const a = state.apps.find(x => x.id === tile.dataset.id);
+    if (a && (a.type || 'web') !== 'web'){ e.preventDefault(); showCmd(a); }
+    return;
+  }
   e.preventDefault();
   const id = tile.dataset.id;
   if (btn.dataset.act === 'del'){
@@ -240,6 +261,11 @@ function openApp(id){
   $('fUrl').value = a ? a.url : '';
   $('fEmoji').value = a ? a.emoji : '';
   $('fColor').value = a ? a.color : TILE_COLORS[state.apps.length % TILE_COLORS.length];
+  $('fType').value = a ? (a.type || 'web') : 'web';
+  $('fJvm').value = a ? (a.jvm || '') : '';
+  $('fArgs').value = a ? (a.args || '') : '';
+  $('fCwd').value = a ? (a.cwd || '') : '';
+  syncType();
   $('appDlg').showModal();
   $('fName').focus();
 }
@@ -247,12 +273,53 @@ $('addBtn').onclick = () => openApp();
 $('appCancel').onclick = () => $('appDlg').close();
 $('appForm').addEventListener('submit', e => {
   e.preventDefault();
-  const rec = { name: $('fName').value.trim(), url: $('fUrl').value.trim(), emoji: $('fEmoji').value.trim(), color: $('fColor').value };
+  const rec = { type: $('fType').value, name: $('fName').value.trim(), url: $('fUrl').value.trim(), emoji: $('fEmoji').value.trim(), color: $('fColor').value,
+    jvm: $('fJvm').value.trim(), args: $('fArgs').value.trim(), cwd: $('fCwd').value.trim() };
+  if (rec.type !== 'java') rec.jvm = '';
+  if (rec.type === 'cmd') rec.args = '';
+  if (rec.type === 'web') rec.cwd = '';
   if (!rec.name || !rec.url) return;
   if (editId){ Object.assign(state.apps.find(x => x.id === editId), rec); }
   else state.apps.push({ id: uid(), ...rec });
   save(); render(); $('appDlg').close();
 });
+
+function syncType(){
+  const t = $('fType').value;
+  $('fUrlLbl').textContent = t === 'web' ? 'Web address or link' : t === 'java' ? 'Path to the .jar file' : 'Command';
+  $('fUrl').placeholder = t === 'web' ? 'mail.google.com' : t === 'java' ? '/home/me/apps/tool.jar' : 'htop';
+  $('fUrlHint').textContent = t === 'web' ? 'Works with websites and links such as mailto:.' : 'Starts from the Linux terminal launcher. In the browser you get the command to copy.';
+  $('extra').hidden = t === 'web';
+  $('jvmWrap').hidden = t !== 'java';
+  $('argsWrap').hidden = t !== 'java';
+}
+$('fType').onchange = syncType;
+const shq = v => "'" + String(v).replace(/'/g, "'\\''") + "'";
+function cmdFor(a){
+  let c = a.type === 'java'
+    ? ['java', a.jvm, /\.jar$/i.test(a.url) ? '-jar ' + shq(a.url) : a.url, a.args].filter(Boolean).join(' ')
+    : a.url;
+  return a.cwd ? 'cd ' + shq(a.cwd) + ' && ' + c : c;
+}
+function showCmd(a){
+  $('runTitle').textContent = a.name;
+  $('runCmd').value = cmdFor(a);
+  $('runDlg').showModal();
+}
+$('runClose').onclick = () => $('runDlg').close();
+$('runCopy').onclick = () => {
+  const ta = $('runCmd');
+  ta.select();
+  try { navigator.clipboard.writeText(ta.value); } catch(e){ try { document.execCommand('copy'); } catch(_){} }
+  $('runCopy').textContent = 'Copied';
+  setTimeout(() => $('runCopy').textContent = 'Copy command', 1500);
+};
+$('expLinux').onclick = () => {
+  const apps = state.apps.map(a => { const t = a.type || 'web'; return { name: a.name, type: t, target: t === 'web' ? normUrl(a.url) : a.url, jvm: a.jvm || '', args: a.args || '', cwd: a.cwd || '' }; });
+  const l = document.createElement('a');
+  l.href = URL.createObjectURL(new Blob([JSON.stringify({ java: '', apps }, null, 2)], { type: 'application/json' }));
+  l.download = 'apps.json'; l.click();
+};
 
 // toolbar
 $('editBtn').onclick = () => {
